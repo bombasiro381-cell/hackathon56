@@ -1,5 +1,5 @@
 {
-  "name": "pro",
+  "name": "night-shift",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -11,11 +11,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@composio/core": "^0.35.0",
+    "@daytonaio/sdk": "^0.241.0",
+    "@mastra/core": "^1.89.0",
+    "@mendable/firecrawl-js": "^4.60.1",
+    "@sentry/react": "^11.27.0",
     "convex": "^1.17.4",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "supermemory": "^5.1.3"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
