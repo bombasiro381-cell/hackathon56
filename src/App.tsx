@@ -35,31 +35,24 @@ const PIPELINE_STAGES = [
   },
   {
     step: "04",
-    name: "Supermemory + Firecrawl",
-    role: "Incident Recall & Docs Grounding",
-    detail:
-      "Checks past verified incidents in Supermemory and pulls relevant documentation with Firecrawl before generating a patch.",
-  },
-  {
-    step: "05",
     name: "Mastra",
     role: "Root-Cause Diagnosis & Patch",
     detail:
-      "Runs the on-call agent over stack trace, memory, and docs context to produce a concise diagnosis and unified diff.",
+      "Runs the on-call agent over stack trace and release context to produce a concise diagnosis and unified diff (with 1-retry diff repair).",
   },
   {
-    step: "06",
+    step: "05",
     name: "Daytona",
     role: "Ephemeral Sandbox Verification",
     detail:
-      "Clones the repo, auto-detects `npm test`, `npm run build`, or `node --check`, applies the patch, and verifies before any PR opens.",
+      "Clones the repo, runs `npm test` (or `npm run build`), applies the patch, and verifies before any PR opens.",
   },
   {
-    step: "07",
-    name: "Composio / GitHub & Slack",
+    step: "06",
+    name: "GitHub & Slack",
     role: "Verified PR & Team Alert",
     detail:
-      "Creates the fix branch, commits the verified patch, opens a Pull Request, and notifies the on-call channel.",
+      "Creates the fix branch, commits the verified patch via GitHub REST API, opens a Pull Request, and notifies Slack.",
   },
 ];
 
@@ -248,7 +241,7 @@ export default function App() {
           <header className="about-hero">
             <div className="hero-top">
               <span className="eyebrow">Architecture</span>
-              <span className="chip-subtle">7-stage autonomous pipeline</span>
+              <span className="chip-subtle">6-stage autonomous pipeline</span>
             </div>
             <h1>Autonomous incident response, verified before the PR.</h1>
             <p className="subtitle">
@@ -261,11 +254,11 @@ export default function App() {
           <section className="panel">
             <div className="panel-head">
               <h2>End-to-end pipeline</h2>
-              <span className="chip-subtle">7 stages</span>
+              <span className="chip-subtle">6 stages</span>
             </div>
             <div className="flow-strip">
-              SENTRY → DRAIN3 → CONVEX → SUPERMEMORY + FIRECRAWL → MASTRA →
-              DAYTONA → COMPOSIO
+              SENTRY → DRAIN-STYLE CLUSTERING → CONVEX → MASTRA → DAYTONA →
+              GITHUB PR &amp; SLACK
             </div>
             <div className="stage-grid">
               {PIPELINE_STAGES.map((s) => (
@@ -300,10 +293,10 @@ export default function App() {
                 </p>
               </div>
               <div className="diff-item">
-                <strong>3. Cross-incident memory</strong>
+                <strong>3. Built-in self-monitoring</strong>
                 <p>
-                  Verified fixes are indexed in Supermemory so recurring failure
-                  modes resolve even faster next time.
+                  Night Shift reports its own frontend errors to Sentry, with
+                  real Sentry webhook ingestion wired into Convex.
                 </p>
               </div>
             </div>

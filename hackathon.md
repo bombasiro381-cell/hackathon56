@@ -2,28 +2,25 @@
 
 - **Project:** Night Shift
 - **Event:** Build Break
-- **What it does:** Autonomous AI on-call engineer that catches Sentry errors, filters noise with Drain3 rarity scoring, recalls past fixes with Supermemory, fetches docs with Firecrawl, diagnoses with Mastra, verifies fixes in Daytona, and opens PRs and Slack alerts via Composio.
+- **What it does:** Autonomous AI on-call engineer that catches Sentry errors, filters repeat noise with Drain-style template clustering, diagnoses with Mastra, verifies fixes in Daytona, and opens GitHub PRs and Slack alerts.
 - **Live app:** https://night-shift-oncall.netlify.app
 - **Repo:** https://github.com/bombasiro381-cell/hackathon56
 - **Frontend:** Netlify
 - **Convex deployment:** https://jovial-anaconda-442.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, firecrawl, daytona, composio, mastra, supermemory, sentry
+- **Partner stack:** convex, daytona, mastra, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, scheduled functions, realtime queries
 - **Auth:** none
 - **AI models:** groq/openai/gpt-oss-120b, openai/gpt-4o-mini
 - **Started:** 2026-12-15T13:47:45Z
-- **Last updated:** 2026-12-19T12:02:00Z
+- **Last updated:** 2026-12-19T17:32:00Z
 
 ## Partner evidence
 
 - **Convex:** schema, template/incident tables, HTTP webhook endpoint, scheduled pipeline, actions, realtime queries, and mutations (`convex/schema.ts`, `convex/incidents.ts`, `convex/http.ts`, `convex/pipeline.ts`, `src/main.tsx`)
-- **Firecrawl:** `@mendable/firecrawl-js` documentation lookup in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; simulated fallback when `FIRECRAWL_API_KEY` is unset)
-- **Daytona:** `@daytonaio/sdk` sandbox reproduction and test verification in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`)
-- **Composio:** `@composio/core` GitHub PR creation and Slack notification in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; simulated fallback when `COMPOSIO_API_KEY` or `GITHUB_REPO` is unset)
+- **Daytona:** `@daytonaio/sdk` sandbox reproduction and test verification in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; verified live on `winit#7`, Sandbox `126a75dd-00e7-4147-83bd-3a1897123895`)
 - **Mastra:** `@mastra/core/agent` diagnosis and patch generation in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`)
-- **Supermemory:** `supermemory` past-incident recall and verified-fix indexing in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; simulated fallback when `SUPERMEMORY_API_KEY` is unset)
-- **Sentry:** client error monitoring with `Sentry.ErrorBoundary` and `Sentry.captureException` (`src/main.tsx`, `src/App.tsx`, `package.json`)
+- **Sentry:** client error monitoring with `Sentry.ErrorBoundary` and `Sentry.captureException` (`src/main.tsx`, `src/App.tsx`, `package.json`) and live webhook ingestion (`NIGHT-SHIFT-1` / `6084d5b370e547289c2aeaef4efdad5a`)
 
 ## Log
 
@@ -36,32 +33,26 @@ Convex features: schema, tables, queries, mutations (`convex/schema.ts`, `convex
 
 ### 2026-12-16 - working tree
 Built the Night Shift autonomous on-call pipeline and live dashboard. Added
-Drain3 rarity scoring, automatic Convex scheduler wakeup on rare errors,
-Supermemory incident recall and fix indexing, Firecrawl docs lookup, Mastra
-diagnosis and unified diff generation (`groq/openai/gpt-oss-120b`), live
-Daytona sandbox test verification against `night-shift-demo-target`, Composio
-PR/Slack delivery, `README.md`, and incremental TypeScript configs
+Drain-style rarity scoring, automatic Convex scheduler wakeup, Mastra diagnosis
+and unified diff generation (`groq/openai/gpt-oss-120b`), live Daytona sandbox
+test verification, `README.md`, and incremental TypeScript configs
 (`convex/schema.ts`, `convex/drain3.ts`, `convex/incidents.ts`,
 `convex/http.ts`, `convex/pipeline.ts`, `src/main.tsx`, `src/App.tsx`,
 `src/index.css`, `tsconfig.json`, `convex/tsconfig.json`, `README.md`).
 
-### 2026-12-17 - working tree
-Redesigned the dashboard in a Neo-Brutalist theme and added direct GitHub REST
-API PR creation plus Slack webhook support in `convex/pipeline.ts`. Verified a
-live end-to-end PR (`bombasiro381-cell/winit#1`) after Mastra diagnosis and
-Daytona sandbox tests passed (`src/App.tsx`, `src/index.css`, `index.html`,
-`convex/pipeline.ts`).
+### 2026-12-17 - 1913b54
+Redesigned the dashboard and added direct GitHub REST API PR creation plus
+Slack webhook support in `convex/pipeline.ts`. Verified live end-to-end PRs
+(`bombasiro381-cell/winit#1`, `bombasiro381-cell/www#1`, `www#3`, `www#4`) after
+Mastra diagnosis and Daytona sandbox tests passed.
 
 ### 2026-12-19 - working tree
-Revamped the UI with a Bandit-inspired split hero, 2x2 KPI bento with noise
-reduction meter, filter pills, sticky webhook/agent-onboarding sidebar, and a
-dedicated About page. Deduplicated incident ingestion to one grouped card per
-Drain3 template, moved Daytona Auto-Fix to a per-issue button with automatic
-`npm test` -> `npm run build` -> `node --check` fallback, improved noise-burst
-wording, and verified live GitHub PR + real Slack Incoming Webhook alerts
-(`bombasiro381-cell/www#4`, `ai1` Slack workspace). Deployed the Convex backend
-(`jovial-anaconda-442.convex.cloud`) and published the Vite frontend to Netlify
-(`https://night-shift-oncall.netlify.app`, `netlify.toml`, `.gitignore`). Added
-a `Custom repo / bug` drawer so judges can test any public GitHub repo or
-error payload directly (`convex/schema.ts`, `convex/incidents.ts`,
-`convex/pipeline.ts`, `src/App.tsx`, `src/index.css`).
+Deployed Convex backend (`jovial-anaconda-442.convex.cloud`) and Netlify
+frontend (`https://night-shift-oncall.netlify.app`). Registered a real Sentry
+service hook (`e4bddd8629fa4d1abb5404c8b9dc686d`) and verified real Sentry
+webhook ingestion (`j57699r4mrfaqpsp1jg188mbzs8mcw1m`) plus a full live cloud
+run (`winit#7`, Daytona Sandbox `126a75dd-00e7-4147-83bd-3a1897123895`, Slack
+notified). Updated Drain-style gating to escalate only on occurrence #1,
+marked `node --check` fallback as `unverified`, added 1-retry diff repair,
+removed unconfigured Supermemory/Firecrawl/Composio claims, and replaced
+simulated fallbacks with a labeled Dec 19 recorded real-run replay.
