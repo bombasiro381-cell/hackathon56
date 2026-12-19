@@ -46,10 +46,17 @@ function extractSentryPayload(body: any): {
     timestamp?: number;
   }>;
 } {
-  const event = body?.data?.event ?? body?.event ?? body ?? {};
+  const event = body?.data?.event ?? body?.data?.error ?? body?.event ?? body ?? {};
   const issue = body?.data?.issue ?? {};
 
-  const exceptionValues = event?.exception?.values ?? [];
+  const entryException = Array.isArray(event?.entries)
+    ? event.entries.find((e: any) => e?.type === "exception")?.data?.values
+    : undefined;
+  const exceptionValues =
+    event?.exception?.values ??
+    (Array.isArray(event?.exception) ? event.exception : undefined) ??
+    entryException ??
+    [];
   const firstException = exceptionValues[0];
 
   const message =
@@ -64,18 +71,36 @@ function extractSentryPayload(body: any): {
   const formattedFrames = frames
     .slice(-8)
     .reverse()
-    .map(
-      (f: any) =>
-        `  at ${f.function || "<anonymous>"} (${f.filename || f.abs_path || "unknown"}:${f.lineno ?? "?"})`
-    )
+    .map((f: any) => {
+      const rawFile = String(f.filename || f.abs_path || "unknown");
+      const cleanFile = rawFile.replace(/^app:\/\/\//, "");
+      return `  at ${f.function || "<anonymous>"} (${cleanFile}:${f.lineno ?? "?"})`;
+    })
     .join("\n");
 
-  const stackTrace =
-    formattedFrames ||
-    body?.stackTrace ||
-    (firstException?.type
-      ? `${firstException.type}: ${message}`
-      : `Error: ${message}`);
+  const culpritFallback =
+    event?.culprit || event?.location || event?.metadata?.filename
+      ? `\n  at ${event?.culprit || "unknown"} (${event?.metadata?.filename || event?.location || "unknown"})`
+      : "";
+
+  const headerLine = firstException?.type
+    ? `${firstException.type}: ${message}`
+    : `Error: ${message}`;
+
+  const stackTrace = formattedFrames
+    ? `${headerLine}\n${formattedFrames}`
+    : body?.stackTrace || `${headerLine}${culpritFallback}`;
+
+  if (!formattedFrames) {
+    console.log(
+      "Sentry webhook had no exception frames. body keys:",
+      Object.keys(body || {}).join(","),
+      "event keys:",
+      Object.keys(event || {}).join(","),
+      "snippet:",
+      JSON.stringify(event).slice(0, 1000)
+    );
+  }
 
   const rawBreadcrumbs = event?.breadcrumbs?.values ?? event?.breadcrumbs ?? [];
   const breadcrumbs = Array.isArray(rawBreadcrumbs)
@@ -124,11 +149,15 @@ http.route({
     const rawBody = await request.text();
     const signature =
       request.headers.get("sentry-hook-signature") ??
-      request.headers.get("x-sentry-hook-signature");
+      request.headers.get("x-sentry-hook-signature") ??
+      request.headers.get("x-servicehook-signature");
     const secret = process.env.SENTRY_WEBHOOK_SECRET;
 
     const valid = await verifySentrySignature(rawBody, signature, secret);
     if (!valid) {
+      const headerKeys: string[] = [];
+      request.headers.forEach((_v, k) => headerKeys.push(k));
+      console.warn("Sentry webhook 401. Header keys:", headerKeys.join(", "));
       return new Response(
         JSON.stringify({ error: "Invalid sentry-hook-signature" }),
         { status: 401, headers: { "Content-Type": "application/json" } }
