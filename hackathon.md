@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** groq/openai/gpt-oss-120b, openai/gpt-4o-mini
 - **Started:** 2026-12-15T13:47:45Z
-- **Last updated:** 2026-12-17T13:01:00Z
+- **Last updated:** 2026-12-19T11:05:00Z
 
 ## Partner evidence
 
@@ -51,3 +51,12 @@ API PR creation plus Slack webhook support in `convex/pipeline.ts`. Verified a
 live end-to-end PR (`bombasiro381-cell/winit#1`) after Mastra diagnosis and
 Daytona sandbox tests passed (`src/App.tsx`, `src/index.css`, `index.html`,
 `convex/pipeline.ts`).
+
+### 2026-12-19 - working tree
+Revamped the UI with a Bandit-inspired split hero, 2x2 KPI bento with noise
+reduction meter, filter pills, sticky webhook/agent-onboarding sidebar, and a
+dedicated About page. Deduplicated incident ingestion to one grouped card per
+Drain3 template, moved Daytona Auto-Fix to a per-issue button with automatic
+`npm test` -> `npm run build` -> `node --check` fallback, improved noise-burst
+wording, and verified live GitHub PR + real Slack Incoming Webhook alerts
+(`bombasiro381-cell/www#4`, `ai1` Slack workspace).

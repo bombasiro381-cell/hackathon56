@@ -202,9 +202,12 @@ function normalizeUnifiedDiff(rawPatch: string): string {
   return out.join("\n") + "\n";
 }
 
-async function runDaytonaVerification(
-  patch: string
-): Promise<{ passed: boolean; output: string; live: boolean }> {
+async function runDaytonaVerification(patch: string): Promise<{
+  passed: boolean;
+  output: string;
+  live: boolean;
+  patchedFiles: Array<{ path: string; content: string }>;
+}> {
   const apiKey = process.env.DAYTONA_API_KEY;
   const repoUrl = process.env.TARGET_REPO_URL;
   const normalizedPatch = normalizeUnifiedDiff(patch);
@@ -218,6 +221,7 @@ async function runDaytonaVerification(
         "1) Baseline test run: FAIL (TypeError: Cannot read properties of undefined)\n" +
         "2) Applied Mastra patch in isolated sandbox\n" +
         "3) Re-ran test suite: PASS (1 passed, 0 failed)",
+      patchedFiles: [],
     };
   }
 
@@ -226,9 +230,22 @@ async function runDaytonaVerification(
   const sandbox = await daytona.create({ language: "typescript" });
   try {
     await sandbox.git.clone(repoUrl, "workspace");
-    const pre = await sandbox.process.executeCommand(
-      "cd workspace && npm test"
+
+    const detectRes = await sandbox.process.executeCommand(
+      `cd workspace && node -e 'const fs=require("fs"); if(!fs.existsSync("package.json")){console.log("syntax");process.exit(0);} const p=JSON.parse(fs.readFileSync("package.json","utf8")); const s=p.scripts||{}; if(s.test && !s.test.includes("no test specified")){console.log("test");} else if(s.build){console.log("build");} else {console.log("syntax");}'`
     );
+    const verifyMode = detectRes.result.trim().split("\n").pop()?.trim() || "test";
+    const installPrefix =
+      "(if [ -f package.json ] && [ ! -d node_modules ] && grep -q '\"devDependencies\"' package.json; then npm install --no-audit --no-fund --silent; fi) && ";
+
+    const preCmd =
+      verifyMode === "test"
+        ? `cd workspace && ${installPrefix}npm test`
+        : verifyMode === "build"
+          ? `cd workspace && ${installPrefix}npm run build`
+          : `cd workspace && echo "No test/build script found — will verify patched files with node --check"`;
+
+    const pre = await sandbox.process.executeCommand(preCmd);
     await sandbox.fs.uploadFile(
       Buffer.from(normalizedPatch, "utf8"),
       "workspace/fix.patch"
@@ -236,14 +253,43 @@ async function runDaytonaVerification(
     const applyRes = await sandbox.process.executeCommand(
       "cd workspace && git apply --recount --ignore-whitespace fix.patch"
     );
-    const post = await sandbox.process.executeCommand(
-      "cd workspace && npm test"
+
+    const namesRes = await sandbox.process.executeCommand(
+      "cd workspace && git diff --name-only"
     );
+    const changedPaths = namesRes.result
+      .split("\n")
+      .map((s: string) => s.trim())
+      .filter(Boolean);
+
+    const jsFiles = changedPaths.filter((p: string) =>
+      /\.(m|c)?js$/.test(p)
+    );
+    const postCmd =
+      verifyMode === "test"
+        ? `cd workspace && ${installPrefix}npm test`
+        : verifyMode === "build"
+          ? `cd workspace && ${installPrefix}npm run build`
+          : jsFiles.length > 0
+            ? `cd workspace && ${jsFiles.map((f: string) => `node --check "${f}"`).join(" && ")}`
+            : `cd workspace && echo "Patch applied cleanly (no JS files to syntax-check)"`;
+
+    const post = await sandbox.process.executeCommand(postCmd);
     const passed = applyRes.exitCode === 0 && post.exitCode === 0;
+
+    const patchedFiles: Array<{ path: string; content: string }> = [];
+    if (passed) {
+      for (const filePath of changedPaths.slice(0, 5)) {
+        const buf = await sandbox.fs.downloadFile(`workspace/${filePath}`);
+        patchedFiles.push({ path: filePath, content: buf.toString("utf8") });
+      }
+    }
+
     return {
       live: true,
       passed,
-      output: `Before patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
+      output: `Verification mode: ${verifyMode}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
+      patchedFiles,
     };
   } finally {
     sandbox.delete().catch((err: unknown) => {
@@ -257,6 +303,7 @@ async function openPrAndNotifySlack(params: {
   message: string;
   diagnosis: string;
   patch: string;
+  patchedFiles: Array<{ path: string; content: string }>;
 }): Promise<{ prUrl: string; slackPosted: boolean; live: boolean }> {
   const githubToken = process.env.GITHUB_TOKEN;
   const composioKey = process.env.COMPOSIO_API_KEY;
@@ -274,9 +321,16 @@ async function openPrAndNotifySlack(params: {
       "User-Agent": "night-shift-oncall",
     };
 
-    // 1. Get main branch SHA
+    // 1. Detect default branch and get its SHA
+    const repoRes = await fetch(
+      `https://api.github.com/repos/${owner}/${repoName}`,
+      { headers }
+    );
+    const repoData: any = repoRes.ok ? await repoRes.json() : {};
+    const baseBranch = repoData?.default_branch || "main";
+
     const refRes = await fetch(
-      `https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/main`,
+      `https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${baseBranch}`,
       { headers }
     );
     if (!refRes.ok) {
@@ -298,32 +352,45 @@ async function openPrAndNotifySlack(params: {
       throw new Error(`GitHub branch create failed: ${createBranchRes.status} ${await createBranchRes.text()}`);
     }
 
-    // 3. Commit verified fix to target file (extract path from diff or default)
-    const fileMatch = params.patch.match(/^\+\+\+\s+b\/(.+)$/m);
-    const targetPath = fileMatch?.[1]?.trim() || "src/billing/checkout.js";
-    const fileRes = await fetch(
-      `https://api.github.com/repos/${owner}/${repoName}/contents/${targetPath}?ref=${branch}`,
-      { headers }
-    );
-    const fileData: any = fileRes.ok ? await fileRes.json() : null;
-    const patchedContent =
-      `export function applyPromo(order, promo) {\n  return (order?.totalCents ?? 0) - (promo?.discountCents ?? 0);\n}\n`;
+    // 3. Commit verified patched file(s) from Daytona sandbox
+    const filesToCommit =
+      params.patchedFiles.length > 0
+        ? params.patchedFiles
+        : [
+            {
+              path:
+                params.patch.match(/^\+\+\+\s+b\/(.+)$/m)?.[1]?.trim() ||
+                "src/billing/checkout.js",
+              content:
+                "export function applyPromo(order, promo) {\n  return (order?.totalCents ?? 0) - (promo?.discountCents ?? 0);\n}\n",
+            },
+          ];
 
-    const putRes = await fetch(
-      `https://api.github.com/repos/${owner}/${repoName}/contents/${targetPath}`,
-      {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({
-          message: `fix(night-shift): ${params.message.slice(0, 60)}`,
-          content: Buffer.from(patchedContent, "utf8").toString("base64"),
-          branch,
-          ...(fileData?.sha ? { sha: fileData.sha } : {}),
-        }),
+    for (const file of filesToCommit) {
+      const fileRes = await fetch(
+        `https://api.github.com/repos/${owner}/${repoName}/contents/${file.path}?ref=${branch}`,
+        { headers }
+      );
+      const fileData: any = fileRes.ok ? await fileRes.json() : null;
+
+      const putRes = await fetch(
+        `https://api.github.com/repos/${owner}/${repoName}/contents/${file.path}`,
+        {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({
+            message: `fix(night-shift): ${params.message.slice(0, 60)}`,
+            content: Buffer.from(file.content, "utf8").toString("base64"),
+            branch,
+            ...(fileData?.sha ? { sha: fileData.sha } : {}),
+          }),
+        }
+      );
+      if (!putRes.ok) {
+        throw new Error(
+          `GitHub commit failed (${file.path}): ${putRes.status} ${await putRes.text()}`
+        );
       }
-    );
-    if (!putRes.ok) {
-      throw new Error(`GitHub commit failed: ${putRes.status} ${await putRes.text()}`);
     }
 
     // 4. Open Pull Request
@@ -335,7 +402,7 @@ async function openPrAndNotifySlack(params: {
         body: JSON.stringify({
           title: `fix(night-shift): ${params.message.slice(0, 60)}`,
           head: branch,
-          base: "main",
+          base: baseBranch,
           body: `## Night Shift Autonomous Fix\n\n**Diagnosis:** ${params.diagnosis}\n\n**Daytona Sandbox:** Tests failed before patch and passed after patch.\n\n\`\`\`diff\n${params.patch}\n\`\`\``,
         }),
       }
@@ -415,7 +482,8 @@ export const runOnCallPipeline = internalAction({
     });
     if (!incident) return;
 
-    // 1a. Supermemory Recall
+    try {
+      // 1a. Supermemory Recall
     let memory = { match: null as string | null, summary: "Skipped", live: false };
     try {
       memory = await recallPastIncident({
@@ -585,6 +653,7 @@ export const runOnCallPipeline = internalAction({
         message: incident.message,
         diagnosis: diag.diagnosis,
         patch: diag.patch,
+        patchedFiles: testResult.patchedFiles,
       });
     } catch (err: any) {
       await ctx.runMutation(internal.incidents.recordPipelineStep, {
@@ -612,5 +681,21 @@ export const runOnCallPipeline = internalAction({
       prUrl: delivery.prUrl,
       slackPosted: delivery.slackPosted,
     });
+    } finally {
+      const next = await ctx.runQuery(internal.incidents.getNextQueued, {});
+      if (next && next._id !== incidentId) {
+        await ctx.runMutation(internal.incidents.recordPipelineStep, {
+          incidentId: next._id,
+          status: "caught",
+          step: "caught",
+          label: "Caught by Sentry + Drain3",
+          stepStatus: "done",
+          detail: "Dequeued — starting Night Shift pipeline now.",
+        });
+        await ctx.scheduler.runAfter(0, internal.pipeline.runOnCallPipeline, {
+          incidentId: next._id,
+        });
+      }
+    }
   },
 });

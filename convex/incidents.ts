@@ -22,11 +22,17 @@ const breadcrumbValidator = v.object({
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const incidents = await ctx.db
+    const rawIncidents = await ctx.db
       .query("incidents")
       .withIndex("by_createdAt")
       .order("desc")
       .take(50);
+
+    const incidents = [...rawIncidents].sort((a, b) => {
+      if (a.isRare !== b.isRare) return a.isRare ? -1 : 1;
+      if (b.rarityScore !== a.rarityScore) return b.rarityScore - a.rarityScore;
+      return b.createdAt - a.createdAt;
+    });
 
     const templates = await ctx.db.query("templates").collect();
 
@@ -34,7 +40,10 @@ export const list = query({
     const allIncidents = await ctx.db.query("incidents").collect();
     const rareIncidents = allIncidents.filter((i) => i.isRare).length;
     const prsOpened = allIncidents.filter((i) => i.status === "pr_opened").length;
-    const filteredNoise = Math.max(0, totalErrors - rareIncidents);
+    const filteredNoise = templates.reduce(
+      (sum, t) => sum + Math.max(0, t.count - 1),
+      0
+    );
 
     return {
       incidents,
@@ -53,6 +62,18 @@ export const getById = internalQuery({
   args: { incidentId: v.id("incidents") },
   handler: async (ctx, { incidentId }) => {
     return await ctx.db.get(incidentId);
+  },
+});
+
+export const getNextQueued = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const recent = await ctx.db
+      .query("incidents")
+      .withIndex("by_createdAt")
+      .order("asc")
+      .take(50);
+    return recent.find((i) => i.status === "queued") ?? null;
   },
 });
 
@@ -109,6 +130,47 @@ async function ingestErrorCore(
 
   const rarityScore = computeRarityScore(newCount);
   const isRare = rarityScore >= RARITY_THRESHOLD;
+
+  const existingIncident = await ctx.db
+    .query("incidents")
+    .withIndex("by_templateId", (q: any) => q.eq("templateId", templateId))
+    .first();
+
+  if (existingIncident) {
+    const keepStatus = [
+      "diagnosing",
+      "reproducing",
+      "opening_pr",
+      "pr_opened",
+      "tests_passed",
+    ].includes(existingIncident.status);
+    const nextStatus = keepStatus
+      ? existingIncident.status
+      : isRare
+        ? existingIncident.status
+        : "ignored_noise";
+
+    await ctx.db.patch(existingIncident._id, {
+      fingerprint: templateString,
+      template: templateString,
+      message: args.message,
+      rarityScore,
+      isRare: keepStatus ? existingIncident.isRare : isRare,
+      occurrences: newCount,
+      status: nextStatus,
+      lastSeenAt: now,
+    });
+
+    return {
+      incidentId: existingIncident._id,
+      template: templateString,
+      rarityScore,
+      isRare: keepStatus ? existingIncident.isRare : isRare,
+      occurrences: newCount,
+      status: nextStatus,
+    };
+  }
+
   const status = isRare ? "caught" : "ignored_noise";
 
   const initialTimeline = isRare
@@ -117,7 +179,7 @@ async function ingestErrorCore(
           step: "caught",
           label: "Caught by Sentry + Drain3",
           status: "done",
-          detail: `Rarity ${rarityScore.toFixed(2)} >= ${RARITY_THRESHOLD} (occurrence #${newCount}). Waking Night Shift agent.`,
+          detail: `Rarity ${rarityScore.toFixed(2)} >= ${RARITY_THRESHOLD} (occurrence #${newCount}). Ready for Auto-Fix.`,
           timestamp: now,
         },
       ]
@@ -142,12 +204,6 @@ async function ingestErrorCore(
     createdAt: now,
     lastSeenAt: now,
   });
-
-  if (isRare) {
-    await ctx.scheduler.runAfter(0, internal.pipeline.runOnCallPipeline, {
-      incidentId,
-    });
-  }
 
   return {
     incidentId,
@@ -253,19 +309,47 @@ export const triggerNoiseBurst = mutation({
     const total = Math.min(Math.max(count ?? 10, 1), 30);
     const results = [];
     for (let i = 0; i < total; i++) {
-      const shard = 10 + ((i * 7) % 80);
-      const userId = 1000 + i * 13;
+      const region = 10 + ((i * 7) % 80);
+      const reqId = 1000 + i * 13;
       const res = await ingestErrorCore(ctx, {
-        message: `Timeout connecting to shard ${shard} for user ${userId}`,
-        stackTrace: `TimeoutError: Timeout connecting to shard ${shard}\n  at Pool.connect (src/db/pool.ts:84)\n  at getUserProfile (src/services/user.ts:29)`,
+        message: `Cache miss fallback: cold key prefs_${reqId} served from origin (edge ${region})`,
+        stackTrace: `Info: Cache miss fallback for key prefs_${reqId}\n  at readEdgeCache (src/cache/store.ts:42)\n  at loadPreferences (src/services/prefs.ts:19)`,
         release: "night-shift-demo@1.0.2",
         environment: "production",
-        level: "warning",
+        level: "info",
         source: "demo",
       });
       results.push(res);
     }
     return { sent: total, lastRarity: results[results.length - 1]?.rarityScore };
+  },
+});
+
+export const triggerAutoFix = mutation({
+  args: { incidentId: v.id("incidents") },
+  handler: async (ctx, { incidentId }) => {
+    const incident = await ctx.db.get(incidentId);
+    if (!incident) throw new Error("Incident not found");
+
+    const activeStatuses = new Set(["diagnosing", "reproducing", "opening_pr"]);
+    const recent = await ctx.db
+      .query("incidents")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(25);
+    const busy = recent.find((i: any) => activeStatuses.has(i.status));
+    if (busy) {
+      throw new Error("Another Daytona sandbox is currently running. Wait for it to finish.");
+    }
+
+    await ctx.db.patch(incidentId, {
+      status: "diagnosing",
+      lastSeenAt: Date.now(),
+    });
+    await ctx.scheduler.runAfter(0, internal.pipeline.runOnCallPipeline, {
+      incidentId,
+    });
+    return { ok: true };
   },
 });
 
