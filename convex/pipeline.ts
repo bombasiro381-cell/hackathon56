@@ -204,9 +204,12 @@ function normalizeUnifiedDiff(rawPatch: string): string {
 
 async function runDaytonaVerification(
   patch: string,
-  targetRepoUrlOverride?: string
+  targetRepoUrlOverride?: string,
+  retryWithMastra?: (applyError: string, fileContent: string, filePath: string) => Promise<string | null>
 ): Promise<{
   passed: boolean;
+  verified: boolean;
+  verifyMode: string;
   output: string;
   live: boolean;
   patchedFiles: Array<{ path: string; content: string }>;
@@ -220,6 +223,8 @@ async function runDaytonaVerification(
     return {
       live: false,
       passed: true,
+      verified: false,
+      verifyMode: "simulated",
       output:
         "1) Baseline test run: FAIL (TypeError: Cannot read properties of undefined)\n" +
         "2) Applied Mastra patch in isolated sandbox\n" +
@@ -253,9 +258,36 @@ async function runDaytonaVerification(
       Buffer.from(normalizedPatch, "utf8"),
       "workspace/fix.patch"
     );
-    const applyRes = await sandbox.process.executeCommand(
+    let applyRes = await sandbox.process.executeCommand(
       "cd workspace && git apply --recount --ignore-whitespace fix.patch"
     );
+
+    if (applyRes.exitCode !== 0 && retryWithMastra) {
+      const targetMatch = normalizedPatch.match(/^\+\+\+\s+b\/(.+)$/m);
+      const targetPath = targetMatch?.[1]?.trim() || "src/billing/checkout.js";
+      let fileContent = "";
+      try {
+        const buf = await sandbox.fs.downloadFile(`workspace/${targetPath}`);
+        fileContent = buf.toString("utf8");
+      } catch {
+        fileContent = "";
+      }
+      const corrected = await retryWithMastra(
+        applyRes.result,
+        fileContent,
+        targetPath
+      );
+      if (corrected) {
+        const retryPatch = normalizeUnifiedDiff(corrected);
+        await sandbox.fs.uploadFile(
+          Buffer.from(retryPatch, "utf8"),
+          "workspace/fix.patch"
+        );
+        applyRes = await sandbox.process.executeCommand(
+          "cd workspace && git apply --recount --ignore-whitespace fix.patch"
+        );
+      }
+    }
 
     const namesRes = await sandbox.process.executeCommand(
       "cd workspace && git diff --name-only"
@@ -279,6 +311,7 @@ async function runDaytonaVerification(
 
     const post = await sandbox.process.executeCommand(postCmd);
     const passed = applyRes.exitCode === 0 && post.exitCode === 0;
+    const verified = passed && verifyMode !== "syntax";
 
     const patchedFiles: Array<{ path: string; content: string }> = [];
     if (passed) {
@@ -291,7 +324,9 @@ async function runDaytonaVerification(
     return {
       live: true,
       passed,
-      output: `Verification mode: ${verifyMode}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
+      verified,
+      verifyMode,
+      output: `Sandbox ID: ${sandbox.id ?? "unknown"}\nVerification mode: ${verifyMode}${verifyMode === "syntax" ? " (unverified — no test/build suite)" : ""}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
       patchedFiles,
     };
   } finally {
@@ -626,7 +661,28 @@ export const runOnCallPipeline = internalAction({
     try {
       testResult = await runDaytonaVerification(
         diag.patch,
-        incident.targetRepoUrl
+        incident.targetRepoUrl,
+        async (applyError, fileContent, filePath) => {
+          const hasGroq = Boolean(process.env.GROQ_API_KEY);
+          const hasOpenAi = Boolean(process.env.OPENAI_API_KEY);
+          if (!hasGroq && !hasOpenAi) return null;
+          const { Agent } = await import("@mastra/core/agent");
+          const fixer = new Agent({
+            id: "night-shift-diff-fixer",
+            name: "Night Shift Diff Fixer",
+            instructions:
+              "Return ONLY a valid `git apply` unified diff starting with `--- a/` and `+++ b/` that applies cleanly to the exact file content provided.",
+            model: hasGroq ? "groq/openai/gpt-oss-120b" : "openai/gpt-4o-mini",
+          });
+          const res = await fixer.generate(
+            `Previous git apply failed with:\n${applyError}\n\nTarget file (${filePath}):\n\`\`\`\n${fileContent}\n\`\`\`\n\nOriginal diagnosis: ${diag.diagnosis}\nReturn ONLY the corrected unified diff.`
+          );
+          return res.text
+            .replace(/^```diff\s*/i, "")
+            .replace(/^```\s*/i, "")
+            .replace(/```$/i, "")
+            .trim();
+        }
       );
     } catch (err: any) {
       await ctx.runMutation(internal.incidents.recordPipelineStep, {
@@ -644,19 +700,31 @@ export const runOnCallPipeline = internalAction({
 
     await ctx.runMutation(internal.incidents.recordPipelineStep, {
       incidentId,
-      status: testResult.passed ? "tests_passed" : "tests_failed",
+      status: !testResult.passed
+        ? "tests_failed"
+        : testResult.verifyMode === "syntax"
+          ? "unverified"
+          : "tests_passed",
       step: "reproducing",
-      label: testResult.passed
-        ? "Daytona Tests Passed"
-        : "Daytona Tests Failed",
-      stepStatus: testResult.passed ? "done" : "failed",
-      detail: testResult.live
-        ? "Verified in ephemeral Daytona sandbox"
-        : "Sandbox verification simulated (set DAYTONA_API_KEY + TARGET_REPO_URL for live)",
+      label: !testResult.passed
+        ? "Daytona Tests Failed"
+        : testResult.verifyMode === "syntax"
+          ? "Daytona Syntax Only (Unverified)"
+          : "Daytona Tests Passed",
+      stepStatus: !testResult.passed
+        ? "failed"
+        : testResult.verifyMode === "syntax"
+          ? "failed"
+          : "done",
+      detail: !testResult.live
+        ? "Sandbox verification simulated (set DAYTONA_API_KEY + TARGET_REPO_URL for live)"
+        : testResult.verifyMode === "syntax"
+          ? "Only node --check syntax ran (no test/build suite) — marked unverified; PR blocked."
+          : "Verified in ephemeral Daytona sandbox",
       testOutput: testResult.output,
     });
 
-    if (!testResult.passed) return;
+    if (!testResult.passed || testResult.verifyMode === "syntax") return;
 
     // Store verified fix in Supermemory for future incidents
     await saveVerifiedFixToMemory({

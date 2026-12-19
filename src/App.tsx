@@ -21,10 +21,10 @@ const PIPELINE_STAGES = [
   },
   {
     step: "02",
-    name: "Drain3",
+    name: "Drain-Style Clustering",
     role: "Rarity Gate & Noise Filter",
     detail:
-      "Masks variable tokens (IDs, numbers, UUIDs, URLs) into log templates and groups repeats into a single issue card before waking the agent.",
+      "Drain-style template clustering (TypeScript port) masks variable tokens (IDs, numbers, UUIDs, URLs) and wakes the agent only on the first occurrence of a new error type.",
   },
   {
     step: "03",
@@ -119,9 +119,9 @@ export default function App() {
     try {
       const code = Math.floor(Math.random() * 900) + 100;
       await ingestDemoError({
-        message: `TypeError: Cannot read properties of undefined (reading 'amount') at donation_${code}`,
-        stackTrace: `TypeError: Cannot read properties of undefined (reading 'amount')\n  at calculateAnnualTotal (js/donation.mjs:2:18)\n  Code:\n  1| export function calculateAnnualTotal(monthly, months = 12) {\n  2|   return monthly.amount * months;\n  3| }`,
-        release: "www@1.0.0",
+        message: `TypeError: Cannot read properties of undefined (reading 'discountCents') at checkout_${code}`,
+        stackTrace: `TypeError: Cannot read properties of undefined (reading 'discountCents')\n  at applyPromo (src/billing/checkout.js:2:28)\n  Code:\n  1| export function applyPromo(order, promo) {\n  2|   return order.totalCents - promo.discountCents;\n  3| }`,
+        release: "winit@1.0.0",
         environment: "production",
         level: "error",
       });

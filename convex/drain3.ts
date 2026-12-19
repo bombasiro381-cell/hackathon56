@@ -5,7 +5,7 @@
  * and computes a rarity score in [0, 1] from cluster frequency.
  */
 
-export const RARITY_THRESHOLD = 0.45;
+export const RARITY_THRESHOLD = 0.85;
 const SIMILARITY_THRESHOLD = 0.5;
 
 export function tokenizeAndMask(message: string): string[] {
