@@ -202,14 +202,17 @@ function normalizeUnifiedDiff(rawPatch: string): string {
   return out.join("\n") + "\n";
 }
 
-async function runDaytonaVerification(patch: string): Promise<{
+async function runDaytonaVerification(
+  patch: string,
+  targetRepoUrlOverride?: string
+): Promise<{
   passed: boolean;
   output: string;
   live: boolean;
   patchedFiles: Array<{ path: string; content: string }>;
 }> {
   const apiKey = process.env.DAYTONA_API_KEY;
-  const repoUrl = process.env.TARGET_REPO_URL;
+  const repoUrl = targetRepoUrlOverride || process.env.TARGET_REPO_URL;
   const normalizedPatch = normalizeUnifiedDiff(patch);
 
   if (!apiKey || !repoUrl) {
@@ -304,12 +307,36 @@ async function openPrAndNotifySlack(params: {
   diagnosis: string;
   patch: string;
   patchedFiles: Array<{ path: string; content: string }>;
+  targetRepoUrl?: string;
 }): Promise<{ prUrl: string; slackPosted: boolean; live: boolean }> {
   const githubToken = process.env.GITHUB_TOKEN;
   const composioKey = process.env.COMPOSIO_API_KEY;
   const repo = process.env.GITHUB_REPO;
   const slackWebhookUrl = process.env.SLACK_WEBHOOK_URL;
   const entityId = process.env.COMPOSIO_USER_ID ?? "default";
+
+  const isCustomExternalRepo =
+    Boolean(params.targetRepoUrl) &&
+    (!repo || !params.targetRepoUrl!.toLowerCase().includes(repo.toLowerCase()));
+
+  if (isCustomExternalRepo) {
+    let slackPosted = false;
+    if (slackWebhookUrl) {
+      const slackRes = await fetch(slackWebhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: `🚨 *Night Shift* verified a fix in Daytona for custom repo ${params.targetRepoUrl}:\n• *Error:* ${params.message}\n• *Diagnosis:* ${params.diagnosis}`,
+        }),
+      });
+      slackPosted = slackRes.ok;
+    }
+    return {
+      live: true,
+      prUrl: `${params.targetRepoUrl} (verified patch ready — PR skipped for external repo)`,
+      slackPosted,
+    };
+  }
 
   if (githubToken && repo) {
     const [owner, repoName] = repo.split("/");
@@ -597,7 +624,10 @@ export const runOnCallPipeline = internalAction({
 
     let testResult;
     try {
-      testResult = await runDaytonaVerification(diag.patch);
+      testResult = await runDaytonaVerification(
+        diag.patch,
+        incident.targetRepoUrl
+      );
     } catch (err: any) {
       await ctx.runMutation(internal.incidents.recordPipelineStep, {
         incidentId,
@@ -654,6 +684,7 @@ export const runOnCallPipeline = internalAction({
         diagnosis: diag.diagnosis,
         patch: diag.patch,
         patchedFiles: testResult.patchedFiles,
+        targetRepoUrl: incident.targetRepoUrl,
       });
     } catch (err: any) {
       await ctx.runMutation(internal.incidents.recordPipelineStep, {

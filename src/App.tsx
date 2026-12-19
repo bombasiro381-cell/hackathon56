@@ -76,6 +76,10 @@ export default function App() {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [sentryStatus, setSentryStatus] = useState<string | null>(null);
   const [fixError, setFixError] = useState<string | null>(null);
+  const [showCustom, setShowCustom] = useState(false);
+  const [customRepo, setCustomRepo] = useState("");
+  const [customMessage, setCustomMessage] = useState("");
+  const [customStack, setCustomStack] = useState("");
 
   const sentryConfigured = Boolean(import.meta.env.VITE_SENTRY_DSN);
   const webhookUrl = getWebhookUrl();
@@ -167,6 +171,30 @@ export default function App() {
       await triggerAutoFix({ incidentId });
     } catch (err: any) {
       setFixError(err?.message ?? "Failed to start Auto-Fix");
+    }
+  }
+
+  async function handleCustomSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customMessage.trim()) return;
+    setBusy(true);
+    try {
+      await ingestDemoError({
+        message: customMessage.trim(),
+        stackTrace:
+          customStack.trim() ||
+          `Error: ${customMessage.trim()}\n  at handler (src/index.js:1:1)`,
+        release: "custom@1.0.0",
+        environment: "production",
+        level: "error",
+        ...(customRepo.trim() ? { targetRepoUrl: customRepo.trim() } : {}),
+      });
+      setCustomMessage("");
+      setCustomStack("");
+      setCustomRepo("");
+      setShowCustom(false);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -338,10 +366,46 @@ export default function App() {
                 >
                   Send Sentry error
                 </button>
+                <button
+                  onClick={() => setShowCustom((v) => !v)}
+                  className="btn btn-soft"
+                >
+                  {showCustom ? "Close custom" : "Custom repo / bug"}
+                </button>
                 <button onClick={() => clearAll()} className="btn btn-ghost">
                   Clear
                 </button>
               </div>
+              {showCustom && (
+                <form className="custom-form" onSubmit={handleCustomSubmit}>
+                  <input
+                    type="url"
+                    placeholder="Public GitHub repo URL (optional, e.g. https://github.com/owner/repo)"
+                    value={customRepo}
+                    onChange={(e) => setCustomRepo(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Error message (e.g. TypeError: Cannot read properties of undefined)"
+                    value={customMessage}
+                    onChange={(e) => setCustomMessage(e.target.value)}
+                  />
+                  <textarea
+                    rows={3}
+                    placeholder="Stack trace or code snippet (optional)"
+                    value={customStack}
+                    onChange={(e) => setCustomStack(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="btn btn-sm btn-primary"
+                  >
+                    {busy ? "Logging…" : "Log custom rare bug"}
+                  </button>
+                </form>
+              )}
               {sentryStatus && <p className="status-note">{sentryStatus}</p>}
               {fixError && <p className="status-note status-err">{fixError}</p>}
             </div>
@@ -446,6 +510,14 @@ export default function App() {
                           {inc.release && (
                             <span className="badge badge-release">
                               {inc.release}
+                            </span>
+                          )}
+                          {inc.targetRepoUrl && (
+                            <span className="badge badge-release">
+                              {inc.targetRepoUrl.replace(
+                                /^https?:\/\/github\.com\//,
+                                ""
+                              )}
                             </span>
                           )}
                         </div>

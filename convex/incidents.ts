@@ -85,6 +85,7 @@ async function ingestErrorCore(
     release?: string;
     environment?: string;
     level?: string;
+    targetRepoUrl?: string;
     source: string;
     breadcrumbs?: Array<{
       category?: string;
@@ -194,6 +195,7 @@ async function ingestErrorCore(
     release: args.release,
     environment: args.environment,
     level: args.level ?? "error",
+    targetRepoUrl: args.targetRepoUrl,
     rarityScore,
     isRare,
     occurrences: newCount,
@@ -297,6 +299,7 @@ export const ingestDemoError = mutation({
     release: v.optional(v.string()),
     environment: v.optional(v.string()),
     level: v.optional(v.string()),
+    targetRepoUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     return await ingestErrorCore(ctx, { ...args, source: "demo" });

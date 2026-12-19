@@ -19,6 +19,7 @@ export default defineSchema({
     release: v.optional(v.string()),
     environment: v.optional(v.string()),
     level: v.string(),
+    targetRepoUrl: v.optional(v.string()),
     rarityScore: v.number(),
     isRare: v.boolean(),
     occurrences: v.number(),

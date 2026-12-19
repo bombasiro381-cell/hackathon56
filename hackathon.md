@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** groq/openai/gpt-oss-120b, openai/gpt-4o-mini
 - **Started:** 2026-12-15T13:47:45Z
-- **Last updated:** 2026-12-19T11:54:00Z
+- **Last updated:** 2026-12-19T12:02:00Z
 
 ## Partner evidence
 
@@ -61,4 +61,7 @@ Drain3 template, moved Daytona Auto-Fix to a per-issue button with automatic
 wording, and verified live GitHub PR + real Slack Incoming Webhook alerts
 (`bombasiro381-cell/www#4`, `ai1` Slack workspace). Deployed the Convex backend
 (`jovial-anaconda-442.convex.cloud`) and published the Vite frontend to Netlify
-(`https://night-shift-oncall.netlify.app`, `netlify.toml`, `.gitignore`).
+(`https://night-shift-oncall.netlify.app`, `netlify.toml`, `.gitignore`). Added
+a `Custom repo / bug` drawer so judges can test any public GitHub repo or
+error payload directly (`convex/schema.ts`, `convex/incidents.ts`,
+`convex/pipeline.ts`, `src/App.tsx`, `src/index.css`).

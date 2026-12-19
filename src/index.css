@@ -901,3 +901,31 @@ h3 {
   color: var(--subtle);
   font-size: 0.8rem;
 }
+
+.custom-form {
+  margin-top: 14px;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.custom-form input,
+.custom-form textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.custom-form input:focus,
+.custom-form textarea:focus {
+  outline: 2px solid var(--forest);
+  border-color: transparent;
+}
