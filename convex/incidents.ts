@@ -86,6 +86,7 @@ async function ingestErrorCore(
     environment?: string;
     level?: string;
     targetRepoUrl?: string;
+    sentryUrl?: string;
     source: string;
     breadcrumbs?: Array<{
       category?: string;
@@ -196,6 +197,7 @@ async function ingestErrorCore(
     environment: args.environment,
     level: args.level ?? "error",
     targetRepoUrl: args.targetRepoUrl,
+    sentryUrl: args.sentryUrl,
     rarityScore,
     isRare,
     occurrences: newCount,
@@ -301,10 +303,24 @@ export const ingestFromWebhook = internalMutation({
     release: v.optional(v.string()),
     environment: v.optional(v.string()),
     level: v.optional(v.string()),
+    sentryUrl: v.optional(v.string()),
     breadcrumbs: v.optional(v.array(breadcrumbValidator)),
   },
   handler: async (ctx, args) => {
     return await ingestErrorCore(ctx, { ...args, source: "sentry_webhook" });
+  },
+});
+
+export const getStats = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const templates = await ctx.db.query("templates").collect();
+    const totalErrors = templates.reduce((sum, t) => sum + t.count, 0);
+    const filteredNoise = templates.reduce(
+      (sum, t) => sum + Math.max(0, t.count - 1),
+      0
+    );
+    return { totalErrors, filteredNoise };
   },
 });
 
@@ -325,7 +341,7 @@ export const ingestDemoError = mutation({
 export const triggerNoiseBurst = mutation({
   args: { count: v.optional(v.number()) },
   handler: async (ctx, { count }) => {
-    const total = Math.min(Math.max(count ?? 10, 1), 30);
+    const total = Math.min(Math.max(count ?? 10, 1), 50);
     const results = [];
     for (let i = 0; i < total; i++) {
       const region = 10 + ((i * 7) % 80);

@@ -40,6 +40,7 @@ function extractSentryPayload(body: any): {
   release?: string;
   environment?: string;
   level: string;
+  sentryUrl?: string;
   breadcrumbs?: Array<{
     category?: string;
     message?: string;
@@ -127,6 +128,13 @@ function extractSentryPayload(body: any): {
           ? body.environment
           : undefined,
     level: typeof event?.level === "string" ? event.level : "error",
+    sentryUrl:
+      (typeof issue?.web_url === "string" ? issue.web_url : undefined) ||
+      (typeof event?.web_url === "string" ? event.web_url : undefined) ||
+      (typeof body?.url === "string" ? body.url : undefined) ||
+      (event?.issue_id !== undefined && event?.issue_id !== null
+        ? `https://samhith-nadig.sentry.io/issues/${event.issue_id}/`
+        : undefined),
     breadcrumbs,
   };
 }

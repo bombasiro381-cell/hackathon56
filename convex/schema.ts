@@ -51,6 +51,7 @@ export default defineSchema({
     proposedPatch: v.optional(v.string()),
     testOutput: v.optional(v.string()),
     prUrl: v.optional(v.string()),
+    sentryUrl: v.optional(v.string()),
     slackPosted: v.optional(v.boolean()),
     mode: v.optional(v.string()),
     createdAt: v.number(),

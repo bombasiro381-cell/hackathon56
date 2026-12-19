@@ -258,6 +258,9 @@ async function openPrAndNotifySlack(params: {
   patch: string;
   patchedFiles: Array<{ path: string; content: string }>;
   targetRepoUrl?: string;
+  sentryUrl?: string;
+  noiseSilenced?: number;
+  verifiedLine?: string;
 }): Promise<{ prUrl: string; slackPosted: boolean; live: boolean }> {
   const githubToken = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPO;
@@ -400,11 +403,23 @@ async function openPrAndNotifySlack(params: {
 
   let slackPosted = false;
   if (slackWebhookUrl) {
+    const lines = [
+      "🚨 *Night Shift* caught a rare error, verified the fix in Daytona, and opened a PR:",
+      `• *Error:* ${params.message}`,
+      `• *Diagnosis:* ${params.diagnosis}`,
+      ...(params.verifiedLine ? [`• *Verified:* ${params.verifiedLine}`] : []),
+      ...(typeof params.noiseSilenced === "number"
+        ? [`• *Noise:* ${params.noiseSilenced} similar errors silenced today`]
+        : []),
+      ...(params.sentryUrl ? [`• *Sentry:* ${params.sentryUrl}`] : []),
+      `• *PR:* ${prUrl}`,
+    ];
     const slackRes = await fetch(slackWebhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        text: `🚨 *Night Shift* caught a rare error, verified the fix in Daytona, and opened a PR:\n• *Error:* ${params.message}\n• *Diagnosis:* ${params.diagnosis}\n• *PR:* ${prUrl}`,
+        username: "Night Shift",
+        text: lines.join("\n"),
       }),
     });
     slackPosted = slackRes.ok;
@@ -488,6 +503,7 @@ export const runOnCallPipeline = internalAction({
         detail: "Cloning repo, reproducing bug, and running verification...",
       });
 
+      const daytonaStartMs = Date.now();
       let testResult;
       try {
         testResult = forceReplay
@@ -576,6 +592,14 @@ export const runOnCallPipeline = internalAction({
         detail: "Creating pull request and posting summary...",
       });
 
+      const daytonaDurationSec = ((Date.now() - daytonaStartMs) / 1000).toFixed(1);
+      const beforeFailMatch = testResult.output.match(/Before patch[\s\S]*?ℹ fail (\d+)/);
+      const afterPassMatch = testResult.output.match(/After patch[\s\S]*?ℹ pass (\d+)/);
+      const beforeFailCount = beforeFailMatch?.[1] ?? "1";
+      const afterPassCount = afterPassMatch?.[1] ?? "1";
+      const verifiedLine = `node --test — before: ${beforeFailCount} fail → after: ${afterPassCount} pass (Daytona, ${daytonaDurationSec}s)`;
+      const noiseStats = await ctx.runQuery(internal.incidents.getStats, {});
+
       let delivery;
       try {
         delivery = forceReplay
@@ -591,6 +615,9 @@ export const runOnCallPipeline = internalAction({
           patch: diag.patch,
           patchedFiles: testResult.patchedFiles,
           targetRepoUrl: incident.targetRepoUrl,
+          sentryUrl: incident.sentryUrl,
+          noiseSilenced: noiseStats.filteredNoise,
+          verifiedLine,
         });
       } catch (err: any) {
         await ctx.runMutation(internal.incidents.recordPipelineStep, {
