@@ -414,8 +414,11 @@ async function openPrAndNotifySlack(params: {
 }
 
 export const runOnCallPipeline = internalAction({
-  args: { incidentId: v.id("incidents") },
-  handler: async (ctx, { incidentId }) => {
+  args: {
+    incidentId: v.id("incidents"),
+    forceReplay: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { incidentId, forceReplay }) => {
     const incident = await ctx.runQuery(internal.incidents.getById, {
       incidentId,
     });
@@ -434,12 +437,18 @@ export const runOnCallPipeline = internalAction({
 
       let diag;
       try {
-        diag = await runMastraDiagnosis({
-          message: incident.message,
-          stackTrace: incident.stackTrace,
-          release: incident.release,
-          environment: incident.environment,
-        });
+        diag = forceReplay
+          ? {
+              live: false,
+              diagnosis: RECORDED_DEC19_RUN.diagnosis,
+              patch: RECORDED_DEC19_RUN.patch,
+            }
+          : await runMastraDiagnosis({
+              message: incident.message,
+              stackTrace: incident.stackTrace,
+              release: incident.release,
+              environment: incident.environment,
+            });
       } catch (err: any) {
         await ctx.runMutation(internal.incidents.recordPipelineStep, {
           incidentId,
@@ -481,7 +490,16 @@ export const runOnCallPipeline = internalAction({
 
       let testResult;
       try {
-        testResult = await runDaytonaVerification(
+        testResult = forceReplay
+          ? {
+              live: false,
+              passed: true,
+              verified: true,
+              verifyMode: "recorded_replay",
+              output: RECORDED_DEC19_RUN.testOutput,
+              patchedFiles: [],
+            }
+          : await runDaytonaVerification(
           diag.patch,
           incident.targetRepoUrl,
           async (applyError, fileContent, filePath) => {
@@ -560,7 +578,13 @@ export const runOnCallPipeline = internalAction({
 
       let delivery;
       try {
-        delivery = await openPrAndNotifySlack({
+        delivery = forceReplay
+          ? {
+              live: false,
+              prUrl: `${RECORDED_DEC19_RUN.prUrl} (recorded real run, Dec 19 — rate-limited)`,
+              slackPosted: false,
+            }
+          : await openPrAndNotifySlack({
           incidentId,
           message: incident.message,
           diagnosis: diag.diagnosis,

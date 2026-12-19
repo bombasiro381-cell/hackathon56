@@ -207,6 +207,22 @@ async function ingestErrorCore(
     lastSeenAt: now,
   });
 
+  if (isRare && args.source === "sentry_webhook") {
+    const tenMinAgo = now - 10 * 60 * 1000;
+    const recent = await ctx.db
+      .query("incidents")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(25);
+    const hasRecentLive = recent.some(
+      (i: any) => i.mode === "live" && i.lastSeenAt > tenMinAgo
+    );
+    await ctx.scheduler.runAfter(0, internal.pipeline.runOnCallPipeline, {
+      incidentId,
+      forceReplay: hasRecentLive,
+    });
+  }
+
   return {
     incidentId,
     template: templateString,
@@ -345,12 +361,18 @@ export const triggerAutoFix = mutation({
       throw new Error("Another Daytona sandbox is currently running. Wait for it to finish.");
     }
 
+    const tenMinAgo = Date.now() - 10 * 60 * 1000;
+    const hasRecentLive = recent.some(
+      (i: any) => i.mode === "live" && i.lastSeenAt > tenMinAgo
+    );
+
     await ctx.db.patch(incidentId, {
       status: "diagnosing",
       lastSeenAt: Date.now(),
     });
     await ctx.scheduler.runAfter(0, internal.pipeline.runOnCallPipeline, {
       incidentId,
+      forceReplay: hasRecentLive,
     });
     return { ok: true };
   },

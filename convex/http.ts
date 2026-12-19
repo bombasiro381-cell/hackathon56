@@ -4,6 +4,36 @@ import { internal } from "./_generated/api";
 
 const http = httpRouter();
 
+async function verifySentrySignature(
+  rawBody: string,
+  signature: string | null,
+  secret: string | undefined
+): Promise<boolean> {
+  if (!secret) return true;
+  if (!signature) return false;
+
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBytes = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
+  const expectedHex = Array.from(new Uint8Array(sigBytes))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const provided = signature.trim().toLowerCase();
+  if (provided.length !== expectedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expectedHex.length; i++) {
+    diff |= provided.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function extractSentryPayload(body: any): {
   message: string;
   stackTrace: string;
@@ -16,7 +46,6 @@ function extractSentryPayload(body: any): {
     timestamp?: number;
   }>;
 } {
-  // Supports Sentry Issue Alert webhooks, Sentry Event webhooks, and direct test JSON
   const event = body?.data?.event ?? body?.event ?? body ?? {};
   const issue = body?.data?.issue ?? {};
 
@@ -92,9 +121,23 @@ http.route({
   path: "/sentry-webhook",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
+    const rawBody = await request.text();
+    const signature =
+      request.headers.get("sentry-hook-signature") ??
+      request.headers.get("x-sentry-hook-signature");
+    const secret = process.env.SENTRY_WEBHOOK_SECRET;
+
+    const valid = await verifySentrySignature(rawBody, signature, secret);
+    if (!valid) {
+      return new Response(
+        JSON.stringify({ error: "Invalid sentry-hook-signature" }),
+        { status: 401, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
     let body: any;
     try {
-      body = await request.json();
+      body = JSON.parse(rawBody);
     } catch {
       return new Response(JSON.stringify({ error: "Invalid JSON payload" }), {
         status: 400,
