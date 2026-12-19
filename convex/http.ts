@@ -112,6 +112,18 @@ function extractSentryPayload(body: any): {
       }))
     : undefined;
 
+  const eventId =
+    typeof event?.event_id === "string"
+      ? event.event_id
+      : typeof event?.id === "string"
+        ? event.id
+        : undefined;
+  const orgSlug = process.env.SENTRY_ORG_SLUG || "samhith-nadig";
+  const projectSlug =
+    (typeof issue?.project?.slug === "string" ? issue.project.slug : undefined) ||
+    process.env.SENTRY_PROJECT_SLUG ||
+    "night-shift";
+
   return {
     message: String(message),
     stackTrace: String(stackTrace),
@@ -133,8 +145,10 @@ function extractSentryPayload(body: any): {
       (typeof event?.web_url === "string" ? event.web_url : undefined) ||
       (typeof body?.url === "string" ? body.url : undefined) ||
       (event?.issue_id !== undefined && event?.issue_id !== null
-        ? `https://samhith-nadig.sentry.io/issues/${event.issue_id}/`
-        : undefined),
+        ? `https://${orgSlug}.sentry.io/issues/${event.issue_id}/`
+        : eventId
+          ? `https://${orgSlug}.sentry.io/organizations/${orgSlug}/projects/${projectSlug}/events/${eventId}/`
+          : undefined),
     breadcrumbs,
   };
 }

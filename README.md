@@ -2,7 +2,7 @@
 
 **Night Shift** is an autonomous AI on-call engineer built on **Sentry** and **Convex**.
 
-> Sentry already groups errors. Night Shift decides which ones deserve an agent run: **51 errors → 2 agent runs**, and every PR is backed by a test that failed before the patch and passes after it.
+> Sentry already groups errors. Night Shift decides which ones deserve an agent run: **51 errors → 1 agent run, 1 verified PR**, and every PR is backed by a test that failed before the patch and passes after it.
 
 ## How It Works
 1. **Sentry** catches a production crash and sends the stack trace via signed webhook (`sentry-hook-signature` HMAC-SHA256 verification).
