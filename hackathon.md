@@ -3,17 +3,17 @@
 - **Project:** Night Shift
 - **Event:** Build Break
 - **What it does:** Autonomous AI on-call engineer that catches Sentry errors, filters noise with Drain3 rarity scoring, recalls past fixes with Supermemory, fetches docs with Firecrawl, diagnoses with Mastra, verifies fixes in Daytona, and opens PRs and Slack alerts via Composio.
-- **Live app:** not deployed
+- **Live app:** https://night-shift-oncall.netlify.app
 - **Repo:** https://github.com/bombasiro381-cell/hackathon56
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Netlify
+- **Convex deployment:** https://jovial-anaconda-442.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, firecrawl, daytona, composio, mastra, supermemory, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, scheduled functions, realtime queries
 - **Auth:** none
 - **AI models:** groq/openai/gpt-oss-120b, openai/gpt-4o-mini
 - **Started:** 2026-12-15T13:47:45Z
-- **Last updated:** 2026-12-19T11:05:00Z
+- **Last updated:** 2026-12-19T11:54:00Z
 
 ## Partner evidence
 
@@ -59,4 +59,6 @@ dedicated About page. Deduplicated incident ingestion to one grouped card per
 Drain3 template, moved Daytona Auto-Fix to a per-issue button with automatic
 `npm test` -> `npm run build` -> `node --check` fallback, improved noise-burst
 wording, and verified live GitHub PR + real Slack Incoming Webhook alerts
-(`bombasiro381-cell/www#4`, `ai1` Slack workspace).
+(`bombasiro381-cell/www#4`, `ai1` Slack workspace). Deployed the Convex backend
+(`jovial-anaconda-442.convex.cloud`) and published the Vite frontend to Netlify
+(`https://night-shift-oncall.netlify.app`, `netlify.toml`, `.gitignore`).
