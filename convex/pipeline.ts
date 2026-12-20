@@ -6,27 +6,31 @@ import { internal } from "./_generated/api";
 
 const RECORDED_DEC19_RUN = {
   diagnosis:
-    "Recorded real run, Dec 19: applyPromo assumes the promo argument is always defined and accesses promo.discountCents directly. Guarding with optional chaining and nullish coalescing prevents the TypeError.",
+    "Recorded real run, Dec 19: applyPromo is invoked with an undefined or malformed promo object, so accessing promo.discountCents throws a TypeError. Adding a guard that validates the promo argument before reading its properties prevents the crash.",
   patch: [
     "--- a/src/billing/checkout.js",
     "+++ b/src/billing/checkout.js",
-    "@@ -1,3 +1,5 @@",
+    "@@ -1,3 +1,7 @@",
     " export function applyPromo(order, promo) {",
-    "-  return order.totalCents - promo.discountCents;",
-    "+  const discount = promo?.discountCents ?? 0;",
-    "+  return order.totalCents - discount;",
+    "+  // Guard against undefined or null promo objects",
+    "+  if (!promo) {",
+    "+    return order.totalCents;",
+    "+  }",
+    "   return order.totalCents - promo.discountCents;",
     " }",
   ].join("\n"),
   testOutput: [
-    "Recorded real run, Dec 19 (4.02s Mastra · 3.13s Daytona · 5.00s PR+Slack)",
-    "Sandbox ID: 126a75dd-00e7-4147-83bd-3a1897123895",
+    "Recorded real run, Dec 19 (winit#11 · Daytona 3.4s · alert to PR 8.2s)",
     "Verification mode: test",
     "",
     "Before patch (exit 1): > node --test -> ✖ applyPromo handles missing promo (pass 0, fail 1)",
     "git apply (exit 0)",
     "After patch (exit 0): > node --test -> ✔ applyPromo handles missing promo (pass 1, fail 0)",
   ].join("\n"),
-  prUrl: "https://github.com/bombasiro381-cell/winit/pull/7",
+  beforeFail: 1,
+  afterPass: 1,
+  daytonaSeconds: "3.4",
+  prUrl: "https://github.com/bombasiro381-cell/winit/pull/11",
 };
 
 async function runMastraDiagnosis(incident: {
@@ -39,11 +43,8 @@ async function runMastraDiagnosis(incident: {
   const hasOpenAi = Boolean(process.env.OPENAI_API_KEY);
 
   if (!hasGroq && !hasOpenAi) {
-    return {
-      live: false,
-      diagnosis: RECORDED_DEC19_RUN.diagnosis,
-      patch: RECORDED_DEC19_RUN.patch,
-    };
+    // Fail closed: never present the recorded diagnosis as a live one.
+    throw new Error("No GROQ_API_KEY / OPENAI_API_KEY configured for Mastra");
   }
 
   const { Agent } = await import("@mastra/core/agent");
@@ -130,6 +131,9 @@ async function runDaytonaVerification(
   verifyMode: string;
   output: string;
   live: boolean;
+  reproduced: boolean;
+  beforeFail?: number;
+  afterPass?: number;
   appliedDiff?: string;
   patchedFiles: Array<{ path: string; content: string }>;
 }> {
@@ -138,12 +142,15 @@ async function runDaytonaVerification(
   const normalizedPatch = normalizeUnifiedDiff(patch);
 
   if (!apiKey || !repoUrl) {
+    // Fail closed: a missing Daytona key / target repo must never look verified.
     return {
       live: false,
-      passed: true,
-      verified: true,
-      verifyMode: "recorded_replay",
-      output: RECORDED_DEC19_RUN.testOutput,
+      passed: false,
+      verified: false,
+      reproduced: false,
+      verifyMode: "unconfigured",
+      output:
+        "Daytona is not configured (DAYTONA_API_KEY / TARGET_REPO_URL missing) - nothing was verified; PR blocked.",
       patchedFiles: [],
     };
   }
@@ -217,8 +224,11 @@ async function runDaytonaVerification(
       .map((s: string) => s.trim())
       .filter(Boolean);
 
-    const jsFiles = changedPaths.filter((p: string) =>
-      /\.(m|c)?js$/.test(p)
+    // Paths come from an LLM-written patch and end up in a shell command.
+    const SAFE_PATH = /^[A-Za-z0-9_./@-]+$/;
+    const unsafePaths = changedPaths.filter((p: string) => !SAFE_PATH.test(p));
+    const jsFiles = changedPaths.filter(
+      (p: string) => SAFE_PATH.test(p) && /\.(m|c)?js$/.test(p)
     );
     const postCmd =
       verifyMode === "test"
@@ -230,8 +240,19 @@ async function runDaytonaVerification(
             : `cd workspace && echo "Patch applied cleanly (no JS files to syntax-check)"`;
 
     const post = await sandbox.process.executeCommand(postCmd);
-    const passed = applyRes.exitCode === 0 && post.exitCode === 0;
+    // The bug must reproduce: the suite has to FAIL before the patch (test/build
+    // modes) and PASS after it. A suite that already passed proves nothing.
+    const reproduced = verifyMode === "syntax" || pre.exitCode !== 0;
+    const passed =
+      applyRes.exitCode === 0 &&
+      post.exitCode === 0 &&
+      reproduced &&
+      unsafePaths.length === 0;
     const verified = passed && verifyMode !== "syntax";
+    const countOf = (text: string, kind: "fail" | "pass") => {
+      const m = text.match(new RegExp(`(?:ℹ|#)\\s*${kind}\\s+(\\d+)`));
+      return m ? Number(m[1]) : undefined;
+    };
 
     const patchedFiles: Array<{ path: string; content: string }> = [];
     if (passed) {
@@ -246,7 +267,10 @@ async function runDaytonaVerification(
       passed,
       verified,
       verifyMode,
-      output: `Sandbox ID: ${sandbox.id ?? "unknown"}\nVerification mode: ${verifyMode}${verifyMode === "syntax" ? " (unverified — no test/build suite)" : ""}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
+      reproduced,
+      beforeFail: countOf(pre.result, "fail"),
+      afterPass: countOf(post.result, "pass"),
+      output: `${!reproduced ? "NOT REPRODUCED: the suite already passed before the patch, so this fix is unproven.\n" : ""}${unsafePaths.length > 0 ? "BLOCKED: patch touches paths with unsafe characters.\n" : ""}Sandbox ID: ${sandbox.id ?? "unknown"}\nVerification mode: ${verifyMode}${verifyMode === "syntax" ? " (unverified — no test/build suite)" : ""}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
       appliedDiff,
       patchedFiles,
     };
@@ -297,11 +321,7 @@ async function openPrAndNotifySlack(params: {
   }
 
   if (!githubToken || !repo) {
-    return {
-      live: false,
-      prUrl: `${RECORDED_DEC19_RUN.prUrl} (recorded real run, Dec 19)`,
-      slackPosted: false,
-    };
+    throw new Error("GITHUB_TOKEN / GITHUB_REPO not configured - PR not opened");
   }
 
   const [owner, repoName] = repo.split("/");
@@ -346,18 +366,10 @@ async function openPrAndNotifySlack(params: {
     );
   }
 
-  const filesToCommit =
-    params.patchedFiles.length > 0
-      ? params.patchedFiles
-      : [
-          {
-            path:
-              params.patch.match(/^\+\+\+\s+b\/(.+)$/m)?.[1]?.trim() ||
-              "src/billing/checkout.js",
-            content:
-              "export function applyPromo(order, promo) {\n  return (order?.totalCents ?? 0) - (promo?.discountCents ?? 0);\n}\n",
-          },
-        ];
+  if (params.patchedFiles.length === 0) {
+    throw new Error("No verified patched files to commit - refusing to open PR");
+  }
+  const filesToCommit = params.patchedFiles;
 
   for (const file of filesToCommit) {
     const fileRes = await fetch(
@@ -395,7 +407,7 @@ async function openPrAndNotifySlack(params: {
         title: `fix(night-shift): ${params.message.slice(0, 60)}`,
         head: branch,
         base: baseBranch,
-        body: `## Night Shift Autonomous Fix\n\n**Diagnosis:** ${params.diagnosis}\n\n**Daytona Sandbox:** Tests failed before patch and passed after patch.\n\n\`\`\`diff\n${params.patch}\n\`\`\``,
+        body: `## Night Shift Autonomous Fix\n\n**Diagnosis:** ${params.diagnosis}\n\n**Daytona Sandbox:** ${params.verifiedLine ?? "suite failed before the patch and passed after it"}.\n\n\`\`\`diff\n${params.patch}\n\`\`\``,
       }),
     }
   );
@@ -517,8 +529,11 @@ export const runOnCallPipeline = internalAction({
               live: false,
               passed: true,
               verified: true,
+              reproduced: true,
               verifyMode: "recorded_replay",
               output: RECORDED_DEC19_RUN.testOutput,
+              beforeFail: RECORDED_DEC19_RUN.beforeFail,
+              afterPass: RECORDED_DEC19_RUN.afterPass,
               patchedFiles: [],
             }
           : await runDaytonaVerification(
@@ -578,9 +593,13 @@ export const runOnCallPipeline = internalAction({
           : testResult.verifyMode === "syntax"
             ? "failed"
             : "done",
-        detail: !testResult.live
-          ? "Recorded real run, Dec 19 (replay — Sandbox 126a75dd)"
-          : testResult.verifyMode === "syntax"
+        detail: testResult.verifyMode === "unconfigured"
+          ? "Daytona not configured — nothing verified; PR blocked."
+          : !testResult.live
+          ? "Recorded real run, Dec 19 (replay — winit#11, Daytona 3.4s)"
+          : !testResult.reproduced
+            ? "Tests already passed before the patch — bug not reproduced; PR blocked."
+            : testResult.verifyMode === "syntax"
             ? "Only node --check syntax ran (no test/build suite) — marked unverified; PR blocked."
             : "Verified in ephemeral Daytona sandbox",
         testOutput: testResult.output,
@@ -600,11 +619,10 @@ export const runOnCallPipeline = internalAction({
       });
 
       const daytonaDurationSec = ((Date.now() - daytonaStartMs) / 1000).toFixed(1);
-      const beforeFailMatch = testResult.output.match(/Before patch[\s\S]*?ℹ fail (\d+)/);
-      const afterPassMatch = testResult.output.match(/After patch[\s\S]*?ℹ pass (\d+)/);
-      const beforeFailCount = beforeFailMatch?.[1] ?? "1";
-      const afterPassCount = afterPassMatch?.[1] ?? "1";
-      const verifiedLine = `node --test — before: ${beforeFailCount} fail → after: ${afterPassCount} pass (Daytona, ${daytonaDurationSec}s)`;
+      const verifiedLine =
+        testResult.beforeFail !== undefined && testResult.afterPass !== undefined
+          ? `node --test — before: ${testResult.beforeFail} fail → after: ${testResult.afterPass} pass (Daytona, ${daytonaDurationSec}s)`
+          : `suite failed before the patch and passed after it (Daytona, ${daytonaDurationSec}s)`;
       const noiseStats = await ctx.runQuery(internal.incidents.getStats, {});
 
       let delivery;
@@ -648,7 +666,7 @@ export const runOnCallPipeline = internalAction({
         stepStatus: "done",
         detail: delivery.live
           ? "Pull request opened via GitHub API and Slack alerted"
-          : "Recorded real run, Dec 19 (replay — winit#7)",
+          : "Recorded real run, Dec 19 (replay — winit#11)",
         prUrl: delivery.prUrl,
         slackPosted: delivery.slackPosted,
       });

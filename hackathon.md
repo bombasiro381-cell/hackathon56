@@ -18,7 +18,7 @@
 ## Partner evidence
 
 - **Convex:** schema, template/incident tables, HTTP webhook endpoint, scheduled pipeline, actions, realtime queries, and mutations (`convex/schema.ts`, `convex/incidents.ts`, `convex/http.ts`, `convex/pipeline.ts`, `src/main.tsx`)
-- **Daytona:** `@daytonaio/sdk` sandbox reproduction and test verification in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; verified live on `winit#7`, Sandbox `126a75dd-00e7-4147-83bd-3a1897123895`)
+- **Daytona:** `@daytonaio/sdk` sandbox reproduction and test verification in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`; verified live on `winit#7`, Sandbox `126a75dd-00e7-4147-83bd-3a1897123895`; submitted example run is `winit#11`)
 - **Mastra:** `@mastra/core/agent` diagnosis and patch generation in `convex/pipeline.ts` (`package.json`, `convex/pipeline.ts`)
 - **Sentry:** client error monitoring with `Sentry.ErrorBoundary` and `Sentry.captureException` (`src/main.tsx`, `src/App.tsx`, `package.json`) and live webhook ingestion (`NIGHT-SHIFT-1` / `6084d5b370e547289c2aeaef4efdad5a`)
 

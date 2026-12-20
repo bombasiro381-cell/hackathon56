@@ -566,18 +566,6 @@ export default function App() {
                         </ol>
                       )}
 
-                      {inc.memoryMatch && (
-                        <div className="artifact artifact-yellow">
-                          <strong>Supermemory:</strong> {inc.memoryMatch}
-                        </div>
-                      )}
-
-                      {inc.docsContext && (
-                        <div className="artifact artifact-cyan">
-                          <strong>Firecrawl docs:</strong> {inc.docsContext}
-                        </div>
-                      )}
-
                       {inc.diagnosis && (
                         <div className="artifact artifact-purple">
                           <strong>Mastra diagnosis:</strong> {inc.diagnosis}
