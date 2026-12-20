@@ -32,3 +32,5 @@ npm run dev
 Required environment variables:
 - `.env.local`: `VITE_SENTRY_DSN`, `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`
 - Convex env: `GROQ_API_KEY` (or `OPENAI_API_KEY`), `DAYTONA_API_KEY`, `TARGET_REPO_URL`, `GITHUB_TOKEN`, `GITHUB_REPO`, `SLACK_WEBHOOK_URL`, `SENTRY_WEBHOOK_SECRET`
+
+Also published on **GitCafe**: https://git.cafe/bombasiro381-cell/hackathon56 (target repo mirror: https://git.cafe/bombasiro381-cell/winit).
