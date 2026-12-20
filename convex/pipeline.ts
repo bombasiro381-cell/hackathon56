@@ -418,6 +418,17 @@ async function openPrAndNotifySlack(params: {
   }
   const prData: any = await prRes.json();
   const prUrl = prData.html_url;
+  const gitCafeRepoUrl =
+    process.env.GITCAFE_REPO_URL ||
+    `https://git.cafe/${owner}/${repoName}`;
+  const gitCafePullsUrl = `${gitCafeRepoUrl}/pulls`;
+  let gitCafeReachable = false;
+  try {
+    const gcRes = await fetch(gitCafeRepoUrl, { method: "HEAD" });
+    gitCafeReachable = gcRes.ok;
+  } catch {
+    gitCafeReachable = false;
+  }
 
   let slackPosted = false;
   if (slackWebhookUrl) {
@@ -431,6 +442,7 @@ async function openPrAndNotifySlack(params: {
         : []),
       ...(params.sentryUrl ? [`• *Sentry:* ${params.sentryUrl}`] : []),
       `• *PR:* ${prUrl}`,
+      ...(gitCafeReachable ? [`• *GitCafe:* ${gitCafePullsUrl}`] : []),
     ];
     const slackRes = await fetch(slackWebhookUrl, {
       method: "POST",

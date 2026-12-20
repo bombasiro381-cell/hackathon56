@@ -49,10 +49,10 @@ const PIPELINE_STAGES = [
   },
   {
     step: "06",
-    name: "GitHub & Slack",
-    role: "Verified PR & Team Alert",
+    name: "GitHub, GitCafe & Slack",
+    role: "Verified PR, Mirror & Team Alert",
     detail:
-      "Creates the fix branch, commits the verified patch via GitHub REST API, opens a Pull Request, and notifies Slack.",
+      "Creates the fix branch, commits the verified patch via GitHub REST API, links the GitCafe mirror (https://git.cafe/bombasiro381-cell/winit), and notifies Slack.",
   },
 ];
 
@@ -583,7 +583,17 @@ export default function App() {
                       {inc.prUrl && (
                         <div className="pr-banner">
                           <span>
-                            <strong>PR:</strong> <code>{inc.prUrl}</code>
+                            <strong>PR:</strong> <code>{inc.prUrl}</code>{" "}
+                            {inc.prUrl.includes("bombasiro381-cell/winit") && (
+                              <a
+                                href="https://git.cafe/bombasiro381-cell/winit/pulls"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="slack-tag"
+                              >
+                                GitCafe Mirror
+                              </a>
+                            )}
                           </span>
                           {inc.slackPosted && (
                             <span className="slack-tag">Slack notified</span>

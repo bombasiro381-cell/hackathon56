@@ -17,6 +17,7 @@
 - **Convex** (`convex/` backend, scheduler, HTTP actions, realtime queries)
 - **Mastra** (`@mastra/core/agent`, model provider: Groq `openai/gpt-oss-120b`)
 - **Daytona** (`@daytonaio/sdk` ephemeral sandbox verification)
+- **GitCafe** (`https://git.cafe/bombasiro381-cell/winit` synced repository mirror & PRs)
 
 ## Tests
 `npm test` runs unit tests for the clustering and rarity logic (`convex/drain3.test.ts`).
