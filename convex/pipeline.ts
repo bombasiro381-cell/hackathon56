@@ -130,6 +130,7 @@ async function runDaytonaVerification(
   verifyMode: string;
   output: string;
   live: boolean;
+  appliedDiff?: string;
   patchedFiles: Array<{ path: string; content: string }>;
 }> {
   const apiKey = process.env.DAYTONA_API_KEY;
@@ -207,6 +208,10 @@ async function runDaytonaVerification(
     const namesRes = await sandbox.process.executeCommand(
       "cd workspace && git diff --name-only"
     );
+    const diffRes = await sandbox.process.executeCommand(
+      "cd workspace && git diff"
+    );
+    const appliedDiff = diffRes.result?.trim() || undefined;
     const changedPaths = namesRes.result
       .split("\n")
       .map((s: string) => s.trim())
@@ -242,6 +247,7 @@ async function runDaytonaVerification(
       verified,
       verifyMode,
       output: `Sandbox ID: ${sandbox.id ?? "unknown"}\nVerification mode: ${verifyMode}${verifyMode === "syntax" ? " (unverified — no test/build suite)" : ""}\n\nBefore patch (exit ${pre.exitCode}):\n${pre.result.slice(0, 300)}\n\ngit apply (exit ${applyRes.exitCode}): ${applyRes.result.slice(0, 200)}\n\nAfter patch (exit ${post.exitCode}):\n${post.result.slice(0, 500)}`,
+      appliedDiff,
       patchedFiles,
     };
   } finally {
@@ -578,6 +584,7 @@ export const runOnCallPipeline = internalAction({
             ? "Only node --check syntax ran (no test/build suite) — marked unverified; PR blocked."
             : "Verified in ephemeral Daytona sandbox",
         testOutput: testResult.output,
+        ...(testResult.appliedDiff ? { proposedPatch: testResult.appliedDiff } : {}),
       });
 
       if (!testResult.passed || testResult.verifyMode === "syntax") return;
@@ -612,7 +619,7 @@ export const runOnCallPipeline = internalAction({
           incidentId,
           message: incident.message,
           diagnosis: diag.diagnosis,
-          patch: diag.patch,
+          patch: testResult.appliedDiff || diag.patch,
           patchedFiles: testResult.patchedFiles,
           targetRepoUrl: incident.targetRepoUrl,
           sentryUrl: incident.sentryUrl,
