@@ -49,10 +49,10 @@ const PIPELINE_STAGES = [
   },
   {
     step: "06",
-    name: "GitHub, GitCafe & Slack",
-    role: "Verified PR, Mirror & Team Alert",
+    name: "GitCafe & Slack",
+    role: "Verified PR on GitCafe & Team Alert",
     detail:
-      "Creates the fix branch, commits the verified patch via GitHub REST API, links the GitCafe mirror (https://git.cafe/bombasiro381-cell/winit), and notifies Slack.",
+      "Commits the verified patch and syncs the PR to GitCafe (https://git.cafe/bombasiro381-cell/winit), then notifies Slack.",
   },
 ];
 
@@ -335,7 +335,7 @@ export default function App() {
               <h1>Wake up to verified PRs, not 3am pages.</h1>
               <p className="subtitle">
                 Drain3 groups repeats into a single quiet issue. Rare bugs get a
-                one-click Daytona verification and a clean GitHub PR.
+                one-click Daytona verification and a clean PR synced to GitCafe.
               </p>
 
               <div className="hero-actions">
