@@ -258,7 +258,7 @@ export default function App() {
             </div>
             <div className="flow-strip">
               SENTRY → DRAIN-STYLE CLUSTERING → CONVEX → MASTRA → DAYTONA →
-              GITHUB PR &amp; SLACK
+              GITCAFE PR &amp; SLACK
             </div>
             <div className="stage-grid">
               {PIPELINE_STAGES.map((s) => (
