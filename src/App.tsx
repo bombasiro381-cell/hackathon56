@@ -73,6 +73,9 @@ export default function App() {
   const [customRepo, setCustomRepo] = useState("");
   const [customMessage, setCustomMessage] = useState("");
   const [customStack, setCustomStack] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   const sentryConfigured = Boolean(import.meta.env.VITE_SENTRY_DSN);
   const webhookUrl = getWebhookUrl();
@@ -165,6 +168,102 @@ export default function App() {
     } catch (err: any) {
       setFixError(err?.message ?? "Failed to start Auto-Fix");
     }
+  }
+
+  function speakText(text: string) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setVoiceStatus("Speech synthesis is not supported in this browser.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.04;
+    utterance.onstart = () => setSpeaking(true);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function handleVoiceBrief() {
+    if (speaking && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const latestRare = (data?.incidents ?? []).find((i: any) => i.isRare);
+    const parts = [
+      `Night Shift on-call briefing. ${stats.totalErrors} total errors ingested, ${stats.filteredNoise} silenced as noise, ${stats.rareIncidents} rare bugs caught, and ${stats.prsOpened} verified pull requests opened.`,
+    ];
+    if (latestRare) {
+      parts.push(`Latest rare issue: ${latestRare.message}.`);
+      if (latestRare.diagnosis) parts.push(`Diagnosis: ${latestRare.diagnosis}`);
+      if (latestRare.status === "pr_opened") {
+        parts.push("Daytona tests passed and the pull request is open.");
+      }
+    }
+    const summary = parts.join(" ");
+    setVoiceStatus(summary);
+    speakText(summary);
+  }
+
+  function handleVoiceCommand() {
+    const SpeechRec =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceStatus("Voice commands require Chrome/Edge Web Speech API; use Voice Brief to listen.");
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    setListening(true);
+    setVoiceStatus("Listening… try saying 'brief', 'noise', 'fix', or 'clear'.");
+
+    rec.onresult = async (event: any) => {
+      const transcript = String(event.results?.[0]?.[0]?.transcript || "").trim();
+      const lower = transcript.toLowerCase();
+      setVoiceStatus(`Heard: "${transcript}"`);
+      if (lower.includes("noise") || lower.includes("burst") || lower.includes("spam")) {
+        await triggerNoiseBurst({ count: 10 });
+        speakText("Triggered 10 noise repeats. Drain clustering will filter them.");
+      } else if (lower.includes("fix") || lower.includes("run")) {
+        const target = (data?.incidents ?? []).find(
+          (i: any) => i.isRare && i.status === "caught"
+        );
+        if (target) {
+          await handleRunAutoFix(target._id);
+          speakText("Starting Daytona verification and auto-fix.");
+        } else {
+          speakText("No pending rare bug to fix right now.");
+        }
+      } else if (lower.includes("clear")) {
+        await clearAll();
+        speakText("Cleared the incident feed.");
+      } else {
+        handleVoiceBrief();
+      }
+    };
+    rec.onerror = (e: any) => {
+      setListening(false);
+      setVoiceStatus(`Mic error: ${e?.error || "permission denied"}`);
+    };
+    rec.onend = () => setListening(false);
+    rec.start();
+  }
+
+  function speakIncident(inc: any) {
+    const parts = [`Incident: ${inc.message}.`];
+    if (inc.diagnosis) parts.push(`Mastra diagnosis: ${inc.diagnosis}`);
+    if (inc.status === "pr_opened") {
+      parts.push("Verified in Daytona sandbox and pull request opened.");
+    } else {
+      parts.push(`Current status: ${inc.status.replace(/_/g, " ")}.`);
+    }
+    const text = parts.join(" ");
+    setVoiceStatus(text);
+    speakText(text);
   }
 
   async function handleCustomSubmit(e: React.FormEvent) {
@@ -365,10 +464,28 @@ export default function App() {
                 >
                   {showCustom ? "Close custom" : "Custom repo / bug"}
                 </button>
+                <button
+                  onClick={handleVoiceBrief}
+                  className="btn btn-soft"
+                >
+                  {speaking ? "Stop Voice" : "🔊 Voice Brief"}
+                </button>
+                <button
+                  onClick={handleVoiceCommand}
+                  disabled={listening}
+                  className="btn btn-soft"
+                >
+                  {listening ? "Listening…" : "🎙️ Voice Cmd"}
+                </button>
                 <button onClick={() => clearAll()} className="btn btn-ghost">
                   Clear
                 </button>
               </div>
+              {voiceStatus && (
+                <p className="status-note" role="status">
+                  {voiceStatus}
+                </p>
+              )}
               {showCustom && (
                 <form className="custom-form" onSubmit={handleCustomSubmit}>
                   <input
@@ -543,6 +660,22 @@ export default function App() {
                                 : inc.status === "caught"
                                   ? "Auto-fix in Daytona → PR"
                                   : "Retry auto-fix → PR"}
+                          </button>
+                          <button
+                            onClick={() => speakIncident(inc)}
+                            className="btn btn-sm btn-soft"
+                          >
+                            🔊 Listen
+                          </button>
+                        </div>
+                      )}
+                      {inc.isRare && inc.status === "pr_opened" && (
+                        <div className="card-cta">
+                          <button
+                            onClick={() => speakIncident(inc)}
+                            className="btn btn-sm btn-soft"
+                          >
+                            🔊 Listen to Brief
                           </button>
                         </div>
                       )}
